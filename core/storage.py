@@ -83,6 +83,14 @@ class IdeaMediaStorageError(Exception):
     """An expected remote storage error for idea audio or video."""
 
 
+class IdeaImageValidationError(Exception):
+    """An expected validation error for an idea image."""
+
+
+class IdeaImageStorageError(Exception):
+    """An expected remote storage error for an idea image."""
+
+
 class SocialMediaValidationError(Exception):
     """An expected validation error while uploading social media."""
 
@@ -156,6 +164,46 @@ def save_idea_media(uploaded_file):
     }
 
 
+def save_idea_image(uploaded_file):
+    if not uploaded_file:
+        return None
+    extension = os.path.splitext(uploaded_file.name or '')[1].lower()
+    if extension not in {'.jpg', '.jpeg', '.png', '.webp'}:
+        raise IdeaImageValidationError('Use a JPG, PNG, or WEBP image.')
+    if getattr(uploaded_file, 'size', 0) > MAX_IMAGE_SIZE:
+        raise IdeaImageValidationError('Images must be 8 MB or smaller.')
+    try:
+        with Image.open(uploaded_file) as image:
+            image.verify()
+    except (UnidentifiedImageError, OSError, ValueError) as error:
+        raise IdeaImageValidationError('Upload a valid JPG, PNG, or WEBP image.') from error
+    finally:
+        uploaded_file.seek(0)
+    try:
+        credentials = _cloudinary_credentials()
+    except ProfileImageUploadError as error:
+        raise IdeaImageStorageError('Idea image uploads are unavailable. Contact the administrator.') from error
+    public_id = uuid.uuid4().hex
+    try:
+        uploaded_file.seek(0)
+        result = cloudinary.uploader.upload(
+            uploaded_file, folder='lpu_nexus/idea_images', public_id=public_id,
+            overwrite=False, unique_filename=False, resource_type='image', **credentials,
+        )
+    except Exception as error:
+        logger.exception('Idea image upload to Cloudinary failed')
+        raise IdeaImageStorageError('The image could not be uploaded. Please try again.') from error
+    finally:
+        uploaded_file.seek(0)
+    url = result.get('secure_url')
+    cloud_public_id = result.get('public_id')
+    if not url or not cloud_public_id:
+        if cloud_public_id:
+            cloudinary.uploader.destroy(cloud_public_id, resource_type='image', **credentials)
+        raise IdeaImageStorageError('Cloudinary did not confirm the image upload.')
+    return {'url': url, 'public_id': cloud_public_id, 'media_type': 'image'}
+
+
 def delete_idea_media(media):
     if not media or not media.get('public_id'):
         return
@@ -182,6 +230,23 @@ def delete_idea_media(media):
             )
     except Exception:
         logger.exception('Could not delete Cloudinary idea media %s', media['public_id'])
+
+
+def delete_idea_image(image):
+    if not image or not image.get('public_id'):
+        return
+    if not all((settings.CLOUDINARY_CLOUD_NAME, settings.CLOUDINARY_API_KEY, settings.CLOUDINARY_API_SECRET)):
+        logger.error('Cannot clean up idea image without Cloudinary credentials')
+        return
+    try:
+        cloudinary.uploader.destroy(
+            image['public_id'], resource_type='image', invalidate=True,
+            cloud_name=settings.CLOUDINARY_CLOUD_NAME,
+            api_key=settings.CLOUDINARY_API_KEY,
+            api_secret=settings.CLOUDINARY_API_SECRET,
+        )
+    except Exception:
+        logger.exception('Could not delete Cloudinary idea image %s', image['public_id'])
 
 
 def save_social_media(uploaded_file):

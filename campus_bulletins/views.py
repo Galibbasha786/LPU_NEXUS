@@ -11,7 +11,8 @@ from pymongo.errors import PyMongoError
 from core.utils import serialize_list
 from accounts.session import get_current_user, login_required_mongo, role_required
 
-from .services import ALLOWED_CATEGORIES, latest_bulletins, publish_bulletin, recent_bulletins
+from .services import (ALLOWED_CATEGORIES, latest_bulletins, publish_bulletin,
+                       recent_bulletins, update_bulletin, delete_bulletin)
 
 logger = logging.getLogger(__name__)
 
@@ -22,35 +23,67 @@ logger = logging.getLogger(__name__)
 def bulletin_page(request):
     user = get_current_user(request)
     if request.method == 'POST':
-        title = (request.POST.get('title') or '').strip()
-        body = (request.POST.get('body') or '').strip()
-        category = request.POST.get('category', 'news')
-        starts_raw = (request.POST.get('starts_at') or '').strip()
-        expires_raw = (request.POST.get('expires_at') or '').strip()
-        if not title or not body or len(title) > 160 or len(body) > 1200:
-            messages.error(request, 'Enter a headline and story within the length limits.')
-        elif category not in ALLOWED_CATEGORIES:
-            messages.error(request, 'Choose a valid bulletin category.')
-        else:
+        action = request.POST.get('action', 'create')
+        if action in ('edit', 'delete'):
+            bulletin_id = request.POST.get('bulletin_id', '')
+            bulletin = None
             try:
-                if not starts_raw or not expires_raw:
-                    raise ValueError('Set both the start and end time.')
+                from core.utils import to_object_id
+                from core.mongo import campus_bulletins
+                oid = to_object_id(bulletin_id)
+                bulletin = campus_bulletins().find_one({'_id': oid}) if oid else None
+                if not bulletin:
+                    raise ValueError('Campus headline not found.')
+                if action == 'delete':
+                    delete_bulletin(bulletin_id)
+                    messages.success(request, 'Campus headline deleted.')
+                    return redirect('campus_bulletins:page')
+                title = (request.POST.get('title') or '').strip()
+                body = (request.POST.get('body') or '').strip()
+                category = request.POST.get('category', 'news')
                 ist = ZoneInfo('Asia/Kolkata')
-                starts_at = datetime.fromisoformat(starts_raw).replace(tzinfo=ist).astimezone(ZoneInfo('UTC')).replace(tzinfo=None)
-                expires_at = datetime.fromisoformat(expires_raw).replace(tzinfo=ist).astimezone(ZoneInfo('UTC')).replace(tzinfo=None)
-                if starts_at <= datetime.utcnow():
-                    raise ValueError('Choose a start time in the future.')
-                if starts_at >= expires_at:
-                    raise ValueError('The end time must be after the start time.')
-                publish_bulletin(title, body, category, user, starts_at, expires_at)
-            except (TypeError, ValueError) as error:
-                messages.error(request, str(error) or 'Enter valid start and end times.')
-            except PyMongoError:
-                logger.exception('Could not publish campus bulletin')
-                messages.error(request, 'The campus update could not be published. Please try again.')
-            else:
-                messages.success(request, 'Campus update published to the headline ticker.')
+                starts_at = datetime.fromisoformat(request.POST.get('starts_at', '')).replace(tzinfo=ist).astimezone(ZoneInfo('UTC')).replace(tzinfo=None)
+                expires_at = datetime.fromisoformat(request.POST.get('expires_at', '')).replace(tzinfo=ist).astimezone(ZoneInfo('UTC')).replace(tzinfo=None)
+                if not title or not body or len(title) > 160 or len(body) > 1200 or starts_at >= expires_at:
+                    raise ValueError('Enter a valid headline, details, and schedule.')
+                update_bulletin(bulletin_id, title, body, category, starts_at, expires_at)
+                messages.success(request, 'Campus headline updated.')
                 return redirect('campus_bulletins:page')
+            except (TypeError, ValueError) as error:
+                messages.error(request, str(error) or 'Enter valid headline details.')
+            except PyMongoError:
+                logger.exception('Could not manage campus bulletin')
+                messages.error(request, 'The campus headline could not be changed.')
+        else:
+            title = (request.POST.get('title') or '').strip()
+            body = (request.POST.get('body') or '').strip()
+            category = request.POST.get('category', 'news')
+            starts_raw = (request.POST.get('starts_at') or '').strip()
+            expires_raw = (request.POST.get('expires_at') or '').strip()
+            if not title or not body or len(title) > 160 or len(body) > 1200:
+                messages.error(request, 'Enter a headline and story within the length limits.')
+            elif category not in ALLOWED_CATEGORIES:
+                messages.error(request, 'Choose a valid bulletin category.')
+            else:
+                try:
+                    if not starts_raw or not expires_raw:
+                        raise ValueError('Set both the start and end time.')
+                    ist = ZoneInfo('Asia/Kolkata')
+                    starts_at = datetime.fromisoformat(starts_raw).replace(tzinfo=ist).astimezone(ZoneInfo('UTC')).replace(tzinfo=None)
+                    expires_at = datetime.fromisoformat(expires_raw).replace(tzinfo=ist).astimezone(ZoneInfo('UTC')).replace(tzinfo=None)
+                    if starts_at <= datetime.utcnow():
+                        raise ValueError('Choose a start time in the future.')
+                    if starts_at >= expires_at:
+                        raise ValueError('The end time must be after the start time.')
+                    publish_bulletin(title, body, category, user, starts_at, expires_at)
+                except (TypeError, ValueError) as error:
+                    messages.error(request, str(error) or 'Enter valid start and end times.')
+                except PyMongoError:
+                    logger.exception('Could not publish campus bulletin')
+                    messages.error(request, 'The campus update could not be published. Please try again.')
+                else:
+                    messages.success(request, 'Campus update published to the headline ticker.')
+                    return redirect('campus_bulletins:page')
     try:
         bulletins = serialize_list(recent_bulletins())
     except PyMongoError:

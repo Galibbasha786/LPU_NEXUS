@@ -10,8 +10,12 @@ from core.mongo import student_profiles
 from core.storage import (
     IdeaMediaStorageError,
     IdeaMediaValidationError,
+    IdeaImageStorageError,
+    IdeaImageValidationError,
     delete_idea_media,
+    delete_idea_image,
     save_idea_media,
+    save_idea_image,
 )
 from core.utils import serialize_doc, serialize_list, to_object_id
 
@@ -38,28 +42,34 @@ def idea_list(request):
         title = (request.POST.get("title") or "").strip()
         description = (request.POST.get("description") or "").strip()
         category = request.POST.get("category", "")
+        try:
+            poll_days = int(request.POST.get('poll_days', services.DEFAULT_POLL_DAYS))
+        except (TypeError, ValueError):
+            poll_days = 0
         if (not title or not description or category not in dict(IDEA_CATEGORIES)
-                or len(title) > 140 or len(description) > 5000):
-            messages.error(request, "Enter a valid title, category, and description.")
+                or len(title) > 140 or len(description) > 5000 or not 1 <= poll_days <= 30):
+            messages.error(request, "Enter a valid title, category, description, and poll duration from 1 to 30 days.")
         else:
             try:
+                image = save_idea_image(request.FILES.get('image'))
                 media = save_idea_media(request.FILES.get("media"))
-            except IdeaMediaValidationError as error:
-                messages.error(request, str(error))
-            except IdeaMediaStorageError as error:
+            except (IdeaImageValidationError, IdeaImageStorageError,
+                    IdeaMediaValidationError, IdeaMediaStorageError) as error:
                 messages.error(request, str(error))
             else:
                 try:
-                    services.create_idea(user, title, description, category, media=media)
+                    services.create_idea(user, title, description, category, media=media, poll_days=poll_days, image=image)
                 except PyMongoError:
                     if media:
                         delete_idea_media(media)
+                    if image:
+                        delete_idea_image(image)
                     logger.exception("Could not save student idea")
                     messages.error(request, "Your idea could not be saved. Please try again.")
                 else:
                     messages.success(
                         request,
-                        "Your idea is live. Students can vote and comment for seven days.",
+                        f"Your idea is live. Students can vote and comment for {poll_days} day(s).",
                     )
                     return redirect("ideas:list")
     idea_list = serialize_list(services.list_ideas())
@@ -69,6 +79,7 @@ def idea_list(request):
         "user": user,
         "ideas": idea_list,
         "categories": IDEA_CATEGORIES,
+        "poll_day_options": range(1, 31),
     })
 
 
@@ -89,7 +100,8 @@ def idea_detail(request, idea_id):
         "user_vote": services.get_user_vote(idea_id, user["id"]),
         "is_author": str(idea["author_id"]) == user["id"],
         "is_student": user["role"] == "student",
-        "can_review": user["role"] == "admin",
+        "can_review": user["role"] in ("admin", "staff"),
+        "is_staff_or_admin": user['role'] in ('admin', 'staff'),
         "author_registration_number": profile.get("registration_number", "") if profile else "",
     })
 
@@ -128,7 +140,7 @@ def add_comment(request, idea_id):
 
 
 @login_required_mongo
-@role_required("admin")
+@role_required("admin", "staff")
 def review_queue(request):
     idea_list = serialize_list([
         idea for idea in services.list_ideas()
@@ -143,11 +155,12 @@ def review_queue(request):
     return render(request, "ideas/review_queue.html", {
         "user": get_current_user(request),
         "ideas": idea_list,
+        "is_staff_or_admin": True,
     })
 
 
 @login_required_mongo
-@role_required("admin")
+@role_required("admin", "staff")
 @require_http_methods(["POST"])
 def review_idea(request, idea_id):
     decision = request.POST.get("decision", "")
@@ -174,3 +187,25 @@ def review_idea(request, idea_id):
     )
     messages.success(request, "Decision saved and all students have been notified.")
     return redirect("ideas:review_queue")
+
+
+@login_required_mongo
+@require_http_methods(['POST'])
+def delete_idea_view(request, idea_id):
+    user = get_current_user(request)
+    idea = services.get_idea(idea_id)
+    is_author = bool(idea and str(idea.get('author_id')) == user['id'] and user['role'] == 'student')
+    is_reviewer = user['role'] in ('admin', 'staff')
+    if not idea or not (is_author or is_reviewer):
+        messages.error(request, 'You do not have permission to delete this idea.')
+        return redirect('ideas:list')
+    deleted = services.delete_idea(idea_id)
+    if deleted:
+        media = {'public_id': deleted.get('media_public_id')}
+        image = {'public_id': deleted.get('image_public_id')}
+        delete_idea_media(media)
+        delete_idea_image(image)
+        messages.success(request, 'The idea poll has been deleted.')
+    else:
+        messages.error(request, 'The idea poll could not be deleted.')
+    return redirect('ideas:review_queue' if is_reviewer else 'ideas:list')

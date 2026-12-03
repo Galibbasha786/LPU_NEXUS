@@ -2,6 +2,7 @@ from datetime import datetime
 
 from core.mongo import campus_bulletins
 from core.utils import now
+from core.utils import to_object_id
 
 
 ALLOWED_CATEGORIES = {'news', 'event', 'breaking', 'special'}
@@ -47,3 +48,21 @@ def latest_bulletins(limit=20):
 def recent_bulletins(limit=50):
     cleanup_expired_bulletins()
     return list(campus_bulletins().find({}).sort('created_at', -1).limit(limit))
+
+
+def update_bulletin(bulletin_id, title, body, category, starts_at, expires_at):
+    oid = to_object_id(bulletin_id)
+    if not oid or category not in ALLOWED_CATEGORIES or starts_at >= expires_at:
+        return False
+    result = campus_bulletins().update_one({'_id': oid}, {'$set': {
+        'title': title.strip(), 'body': body.strip(), 'category': category,
+        'starts_at': starts_at, 'expires_at': expires_at, 'updated_at': now(),
+    }})
+    return bool(result.modified_count or result.matched_count)
+
+
+def delete_bulletin(bulletin_id):
+    oid = to_object_id(bulletin_id)
+    if not oid:
+        return False
+    return bool(campus_bulletins().delete_one({'_id': oid}).deleted_count)

@@ -25,6 +25,7 @@ class IdeaPollServiceTests(SimpleTestCase):
             "Add more study spaces",
             "Open unused rooms as quiet study spaces.",
             "campus",
+            poll_days=7,
         )
 
         self.assertEqual(result["status"], "poll_open")
@@ -57,6 +58,7 @@ class IdeaPollServiceTests(SimpleTestCase):
 
 class IdeaMediaUploadViewTests(TestCase):
     @patch("ideas.views.services.create_idea")
+    @patch("ideas.views.save_idea_image", return_value=None)
     @patch("ideas.views.save_idea_media", return_value={
         "url": "https://res.cloudinary.com/test/idea.mp4",
         "public_id": "lpu_nexus/idea_media/idea-id",
@@ -64,7 +66,7 @@ class IdeaMediaUploadViewTests(TestCase):
     })
     @patch("ideas.views.get_current_user")
     def test_student_can_publish_an_idea_without_media(
-        self, get_user, save_media, create_idea,
+        self, get_user, save_media, save_image, create_idea,
     ):
         user = {
             "id": str(ObjectId()),
@@ -87,10 +89,11 @@ class IdeaMediaUploadViewTests(TestCase):
         save_media.assert_called_once_with(None)
         create_idea.assert_called_once_with(
             user, "More study spaces", "Open unused rooms.", "campus",
-            media=save_media.return_value,
+            media=save_media.return_value, poll_days=7, image=None,
         )
 
     @patch("ideas.views.services.create_idea")
+    @patch("ideas.views.save_idea_image", return_value=None)
     @patch("ideas.views.save_idea_media", return_value={
         "url": "https://res.cloudinary.com/test/idea.mp4",
         "public_id": "lpu_nexus/idea_media/idea-id",
@@ -98,7 +101,7 @@ class IdeaMediaUploadViewTests(TestCase):
     })
     @patch("ideas.views.get_current_user")
     def test_student_can_attach_media_when_publishing(
-        self, get_user, save_media, create_idea,
+        self, get_user, save_media, save_image, create_idea,
     ):
         user = {
             "id": str(ObjectId()),
@@ -122,7 +125,7 @@ class IdeaMediaUploadViewTests(TestCase):
         self.assertEqual(save_media.call_args.args[0].name, "idea.mp4")
         create_idea.assert_called_once_with(
             user, "More study spaces", "Open unused rooms.", "campus",
-            media=save_media.return_value,
+            media=save_media.return_value, poll_days=7, image=None,
         )
 
     @patch("ideas.services.idea_votes")

@@ -20,7 +20,7 @@
   {% if admin_list %}
     <div class="table-responsive">
       <table class="table align-middle mb-0">
-        <thead><tr><th>Name</th><th>Email</th><th>Created</th><th>Account</th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Created</th><th>Account</th><th>Actions</th></tr></thead>
         <tbody>
           {% for admin in admin_list %}
             <tr>
@@ -28,6 +28,7 @@
               <td>{{ admin.email }}</td>
               <td class="text-muted small">{{ admin.created_at|slice:":10" }}</td>
               <td>{% if admin.active == False %}<span class="badge text-bg-secondary">Suspended</span>{% else %}<span class="badge text-bg-success">Active</span>{% endif %}</td>
+              <td>{% if admin.id != user.id and admin.email|lower != 'syedsunnygalibbasha786@gmail.com' %}<details><summary class="btn btn-sm btn-outline-danger">Delete account</summary><form method="post" action="{% url 'accounts:admin_delete_admin' admin.id %}" class="card-lpu mt-2" onsubmit="return confirm('Permanently delete this administrator account?');">{% csrf_token %}<label class="form-label-lpu">Your password</label><input type="password" name="password" class="form-control form-control-lpu mb-2" required autocomplete="current-password"><label class="form-label-lpu">Type DELETE to confirm</label><input name="confirmation" class="form-control form-control-lpu mb-2" required><button class="btn btn-danger btn-sm">Confirm deletion</button></form></details>{% else %}<span class="small text-muted">Protected</span>{% endif %}</td>
             </tr>
           {% endfor %}
         </tbody>

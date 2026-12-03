@@ -3,10 +3,10 @@ from datetime import timedelta
 from core.mongo import idea_votes, ideas
 from core.utils import now, to_object_id
 
-POLL_DURATION = timedelta(days=7)
+DEFAULT_POLL_DAYS = 7
 
 
-def create_idea(author, title, description, category, media=None):
+def create_idea(author, title, description, category, media=None, poll_days=DEFAULT_POLL_DAYS, image=None):
     author_id = to_object_id(author["id"])
     if not author_id:
         raise ValueError("The idea author could not be identified.")
@@ -20,11 +20,14 @@ def create_idea(author, title, description, category, media=None):
         "author_email": author.get("email", ""),
         "status": "poll_open",
         "created_at": created,
-        "poll_ends_at": created + POLL_DURATION,
+        "poll_days": poll_days,
+        "poll_ends_at": created + timedelta(days=poll_days),
         "comments": [],
         "media_url": media.get("url", "") if media else "",
         "media_public_id": media.get("public_id", "") if media else "",
         "media_type": media.get("media_type", "") if media else "",
+        "image_url": image.get("url", "") if image else "",
+        "image_public_id": image.get("public_id", "") if image else "",
     }
     result = ideas().insert_one(doc)
     doc["_id"] = result.inserted_id
@@ -128,3 +131,13 @@ def review_idea(idea_id, reviewer_id, decision, note):
         }},
     )
     return bool(result.modified_count)
+
+
+def delete_idea(idea_id):
+    oid = to_object_id(idea_id)
+    if not oid:
+        return None
+    idea = ideas().find_one_and_delete({'_id': oid})
+    if idea:
+        idea_votes().delete_many({'idea_id': oid})
+    return idea

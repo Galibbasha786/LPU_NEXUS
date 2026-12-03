@@ -1024,6 +1024,27 @@ def admin_list_admins(request):
 
 @login_required_mongo
 @role_required('admin')
+@require_http_methods(['POST'])
+def admin_delete_admin(request, user_id):
+    target = get_user_by_id(user_id)
+    actor_id = request.session.get('lpu_user_id', '')
+    if not target or target.get('role') != 'admin':
+        messages.error(request, 'Administrator account not found.')
+    elif str(target.get('_id')) == actor_id:
+        messages.error(request, 'You cannot delete the administrator account currently signed in.')
+    elif target.get('email', '').casefold() == 'syedsunnygalibbasha786@gmail.com':
+        messages.error(request, 'The primary recovery administrator account cannot be deleted.')
+    elif request.POST.get('confirmation', '').strip() != 'DELETE':
+        messages.error(request, 'Type DELETE to confirm administrator account deletion.')
+    elif not delete_account(user_id, request.POST.get('password', '')):
+        messages.error(request, 'The password is incorrect; the administrator account was not deleted.')
+    else:
+        messages.success(request, f"Administrator account for {target.get('full_name', target.get('email'))} deleted.")
+    return redirect('accounts:admin_list_admins')
+
+
+@login_required_mongo
+@role_required('admin')
 @require_http_methods(["GET", "POST"])
 def admin_create_staff(request):
     if request.method == 'POST':
