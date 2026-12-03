@@ -319,6 +319,9 @@ def forgot_password_view(request):
             elif user.get('role') == 'staff':
                 request.session['password_reset_user_id'] = str(user['_id'])
                 stage = 'staff_verify'
+            elif user.get('role') == 'admin':
+                request.session['password_reset_user_id'] = str(user['_id'])
+                stage = 'admin_verify'
             elif not user.get('recovery_answer_hash') or not user.get('recovery_question'):
                 messages.error(request, "No recovery question is available for that account.")
             else:
@@ -346,6 +349,27 @@ def forgot_password_view(request):
                     "The staff name and email must exactly match the administrator's record.",
                 )
                 stage = 'staff_verify'
+
+        elif stage == 'admin_verify':
+            user_id = request.session.get('password_reset_user_id')
+            user = get_user_by_id(user_id) if user_id else None
+            submitted_emails = [
+                ''.join(request.POST.get(field, '').split()).casefold()
+                for field in ('email', 'confirm_email')
+            ]
+            recorded_email = ''.join(
+                (user.get('email', '') if user else '').split()
+            ).casefold()
+            if (
+                user and user.get('role') == 'admin' and user.get('active', True)
+                and recorded_email and submitted_emails[0] == recorded_email
+                and submitted_emails[1] == recorded_email
+            ):
+                request.session['password_reset_verified'] = True
+                stage = 'password'
+            else:
+                messages.error(request, "Enter the administrator account email correctly in both fields.")
+                stage = 'admin_verify'
 
         elif stage == 'answer':
             user_id = request.session.get('password_reset_user_id')
@@ -384,7 +408,7 @@ def forgot_password_view(request):
                 messages.success(request, "Your password has been changed. Please sign in.")
                 return redirect('accounts:login')
 
-    if stage in ('answer', 'staff_verify', 'password') and user is None:
+    if stage in ('answer', 'staff_verify', 'admin_verify', 'password') and user is None:
         user_id = request.session.get('password_reset_user_id')
         user = get_user_by_id(user_id) if user_id else None
     if not user and stage != 'identify':

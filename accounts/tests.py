@@ -151,6 +151,57 @@ class AdminAccountManagementTests(SimpleTestCase):
 
 
 class PasswordResetViewTests(TestCase):
+    @patch('accounts.views.set_user_password')
+    @patch('accounts.views.get_user_by_id')
+    @patch('accounts.views.find_user_by_identifier')
+    def test_admin_can_reset_password_with_email_entered_twice_without_spaces(
+        self, find_user, get_user, set_password
+    ):
+        admin = {
+            '_id': ObjectId(), 'role': 'admin', 'active': True,
+            'email': 'admin@lpu.in',
+        }
+        find_user.return_value = admin
+        get_user.return_value = admin
+
+        response = self.client.post('/forgot-password/', {
+            'stage': 'identify', 'identifier': 'admin@lpu.in',
+        })
+        self.assertContains(response, 'Enter your administrator account email in both fields')
+        response = self.client.post('/forgot-password/', {
+            'stage': 'admin_verify', 'email': ' Admin @lpu.in ',
+            'confirm_email': 'admin@lpu.in',
+        })
+        self.assertContains(response, 'New password')
+        response = self.client.post('/forgot-password/', {
+            'stage': 'password', 'password': 'newpass123',
+            'confirm_password': 'newpass123',
+        })
+
+        self.assertRedirects(response, '/login/', fetch_redirect_response=False)
+        set_password.assert_called_once_with(str(admin['_id']), 'newpass123')
+
+    @patch('accounts.views.get_user_by_id')
+    @patch('accounts.views.find_user_by_identifier')
+    def test_admin_reset_rejects_mismatched_email_entries(self, find_user, get_user):
+        admin = {
+            '_id': ObjectId(), 'role': 'admin', 'active': True,
+            'email': 'admin@lpu.in',
+        }
+        find_user.return_value = admin
+        get_user.return_value = admin
+        self.client.post('/forgot-password/', {
+            'stage': 'identify', 'identifier': 'admin@lpu.in',
+        })
+
+        response = self.client.post('/forgot-password/', {
+            'stage': 'admin_verify', 'email': 'admin@lpu.in',
+            'confirm_email': 'other@lpu.in',
+        })
+
+        self.assertContains(response, 'Enter the administrator account email correctly in both fields')
+        self.assertNotIn('password_reset_verified', self.client.session)
+
 	@patch('accounts.views.set_user_password')
 	@patch('accounts.views.get_user_by_id')
 	@patch('accounts.views.find_user_by_identifier')
