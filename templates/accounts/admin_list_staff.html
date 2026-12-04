@@ -16,12 +16,13 @@
     <div class="table-responsive">
       <table class="table align-middle mb-0">
         <thead>
-          <tr><th>Name</th><th>Email</th><th>Department</th><th>Designation</th><th>Phone</th><th>Created</th><th>Account</th></tr>
+          <tr><th>Name</th><th>Staff UID</th><th>Email</th><th>Department</th><th>Designation</th><th>Phone</th><th>Created</th><th>Account</th></tr>
         </thead>
         <tbody>
           {% for s in staff_list %}
             <tr>
               <td>{{ s.full_name }}</td>
+              <td>{{ s.staff_uid|default:"—" }}</td>
               <td>{{ s.email }}</td>
               <td>{{ s.department|default:"—" }}</td>
               <td>{{ s.designation|default:"—" }}</td>

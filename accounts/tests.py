@@ -23,6 +23,7 @@ from .mongo_auth import (
 	approve_student_verification,
 	create_admin_account,
 	create_student,
+	create_staff,
 	find_user_by_identifier,
 	list_admins,
 	verify_recovery_answer,
@@ -118,6 +119,78 @@ class StudentAccountCreationTests(SimpleTestCase):
 		updates = users.return_value.update_one.call_args.args[1]['$set']
 		self.assertEqual(updates['id_verification_status'], 'verified')
 		self.assertEqual(updates['id_verified_by'], reviewer_id)
+
+
+class StaffAccountCreationTests(SimpleTestCase):
+	@patch('accounts.mongo_auth.users')
+	def test_create_staff_stores_five_digit_uid(self, users):
+		collection = users.return_value
+		collection.find_one.return_value = None
+		collection.insert_one.return_value.inserted_id = ObjectId()
+
+		staff, error = create_staff(
+			' staff@lpu.in ', 'pass1234', 'Staff Member', '00123',
+		)
+
+		self.assertIsNone(error)
+		self.assertEqual(staff['staff_uid'], '00123')
+		document = collection.insert_one.call_args.args[0]
+		self.assertEqual(document['staff_uid'], '00123')
+		self.assertEqual(document['role'], 'staff')
+
+	@patch('accounts.mongo_auth.users')
+	def test_create_staff_rejects_non_five_digit_uid(self, users):
+		staff, error = create_staff(
+			'staff@lpu.in', 'pass1234', 'Staff Member', '1234',
+		)
+
+		self.assertIsNone(staff)
+		self.assertEqual(error, 'Staff UID must contain exactly 5 digits.')
+		users.return_value.insert_one.assert_not_called()
+
+	@patch('accounts.mongo_auth.users')
+	def test_create_staff_rejects_an_existing_uid(self, users):
+		users.return_value.find_one.side_effect = [
+			None,
+			{'staff_uid': '00123'},
+		]
+
+		staff, error = create_staff(
+			'staff@lpu.in', 'pass1234', 'Staff Member', '00123',
+		)
+
+		self.assertIsNone(staff)
+		self.assertEqual(error, 'This staff UID is already in use.')
+		users.return_value.insert_one.assert_not_called()
+
+	@patch('accounts.mongo_auth.users')
+	@patch('accounts.mongo_auth.student_profiles')
+	def test_staff_uid_resolves_for_login(self, student_profiles, users):
+		staff = {'_id': 'staff-id', 'role': 'staff', 'staff_uid': '00123'}
+		users.return_value.find_one.return_value = staff
+
+		result = find_user_by_identifier(' 00123 ')
+
+		self.assertEqual(result, staff)
+		users.return_value.find_one.assert_called_once_with({
+			'role': 'staff',
+			'staff_uid': '00123',
+		})
+		student_profiles.return_value.find_one.assert_not_called()
+
+	@patch('accounts.mongo_auth.users')
+	@patch('accounts.mongo_auth.student_profiles')
+	def test_staff_email_resolves_for_login(self, student_profiles, users):
+		staff = {'_id': 'staff-id', 'role': 'staff', 'email': 'staff@lpu.in'}
+		users.return_value.find_one.return_value = staff
+
+		result = find_user_by_identifier('staff@lpu.in')
+
+		self.assertEqual(result, staff)
+		users.return_value.find_one.assert_called_once_with({
+			'email': 'staff@lpu.in',
+		})
+		student_profiles.return_value.find_one.assert_called_once()
 
 
 class AdminAccountManagementTests(SimpleTestCase):

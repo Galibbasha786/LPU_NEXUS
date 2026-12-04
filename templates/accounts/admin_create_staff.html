@@ -18,7 +18,14 @@
         </div>
         <div class="mb-3">
           <label class="form-label">Email *</label>
-          <input type="email" name="email" class="form-control" required>
+          <input type="email" name="email" class="form-control" value="{{ form_data.email }}" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="staff-uid">Staff UID *</label>
+          <input id="staff-uid" type="text" name="staff_uid" class="form-control"
+                 value="{{ form_data.staff_uid }}" inputmode="numeric" pattern="[0-9]{5}"
+                 minlength="5" maxlength="5" placeholder="5 digits" required>
+          <div class="form-text">Staff can sign in with this UID or their email address.</div>
         </div>
         <div class="row">
           <div class="col-md-6 mb-3">

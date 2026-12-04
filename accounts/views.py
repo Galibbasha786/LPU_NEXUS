@@ -1049,17 +1049,19 @@ def admin_delete_admin(request, user_id):
 def admin_create_staff(request):
     if request.method == 'POST':
         email = request.POST.get('email', '').strip()
+        staff_uid = request.POST.get('staff_uid', '').strip()
         password = request.POST.get('password', '')
         full_name = request.POST.get('full_name', '').strip()
         department = request.POST.get('department', '').strip()
         designation = request.POST.get('designation', '').strip()
         phone = request.POST.get('phone', '').strip()
 
-        if not all([email, password, full_name]):
-            messages.error(request, "Name, email and password are required.")
+        if not all([email, staff_uid, password, full_name]):
+            messages.error(request, "Name, email, staff UID and password are required.")
         else:
             user, err = create_staff(
                 email=email, password=password, full_name=full_name,
+                staff_uid=staff_uid,
                 department=department, designation=designation, phone=phone,
             )
             if err:
@@ -1068,7 +1070,9 @@ def admin_create_staff(request):
                 messages.success(request, f"Staff account created for {full_name}.")
                 return redirect('accounts:admin_dashboard')
 
-    return render(request, 'accounts/admin_create_staff.html')
+    return render(request, 'accounts/admin_create_staff.html', {
+        'form_data': request.POST if request.method == 'POST' else {},
+    })
 
 
 @login_required_mongo

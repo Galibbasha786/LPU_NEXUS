@@ -2,7 +2,7 @@
 import re
 import logging
 from django.contrib.auth.hashers import make_password, check_password
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 from core.mongo import users, student_profiles
 from core.utils import now, to_object_id
 
@@ -69,13 +69,20 @@ def create_student(email, password, full_name, registration_number,
     return user_doc, None
 
 
-def create_staff(email, password, full_name, department='',
+def create_staff(email, password, full_name, staff_uid, department='',
                  designation='', phone=''):
     """Admin-only path. Role is forced to 'staff'."""
     email = email.strip().lower()
+    staff_uid = staff_uid.strip()
 
     if users().find_one({'email': email}):
         return None, "Email already registered."
+
+    if not re.fullmatch(r'[0-9]{5}', staff_uid):
+        return None, "Staff UID must contain exactly 5 digits."
+
+    if users().find_one({'staff_uid': staff_uid}):
+        return None, "This staff UID is already in use."
 
     if len(password) < 6:
         return None, "Password must be at least 6 characters."
@@ -85,6 +92,7 @@ def create_staff(email, password, full_name, department='',
         'password_hash': make_password(password),
         'full_name': full_name.strip(),
         'role': 'staff',
+        'staff_uid': staff_uid,
         'active': True,
         'department': department.strip(),
         'designation': designation.strip(),
@@ -93,7 +101,14 @@ def create_staff(email, password, full_name, department='',
         'created_at': now(),
         'updated_at': now(),
     }
-    result = users().insert_one(user_doc)
+    try:
+        result = users().insert_one(user_doc)
+    except DuplicateKeyError:
+        if users().find_one({'staff_uid': staff_uid}):
+            return None, "This staff UID is already in use."
+        if users().find_one({'email': email}):
+            return None, "Email already registered."
+        raise
     user_doc['_id'] = result.inserted_id
     return user_doc, None
 
@@ -141,6 +156,14 @@ def find_user_by_identifier(identifier):
     identifier = identifier.strip().lower()
     if not identifier:
         return None
+
+    if re.fullmatch(r'[0-9]{5}', identifier):
+        staff_user = users().find_one({
+            'role': 'staff',
+            'staff_uid': identifier,
+        })
+        if staff_user:
+            return staff_user
 
     profile = student_profiles().find_one({
         'registration_number': {'$regex': f'^{re.escape(identifier)}$', '$options': 'i'}
